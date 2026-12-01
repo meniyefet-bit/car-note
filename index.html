@@ -68,7 +68,8 @@
   var LS = { url: 'cn_url', key: 'cn_key', queue: 'cn_queue' };
 
   var MSG = {
-    ok: 'ההערה נשמרה ונשלחה',
+    ok: 'ההערה נקלטה ונשמרה',
+    understood: 'הבנתי',
     fail: 'השליחה נכשלה, ההערה נשמרה בטלפון',
     nohear: 'לא שמעתי, נסה שוב',
     nomic: 'אין הרשאה למיקרופון',
@@ -239,6 +240,7 @@
       if (!text) {
         beep(250, 0.4); flash('err', 'לא נקלט', MSG.nohear, 4000); speak(MSG.nohear); return;
       }
+      beep(660, 0.12);
       submit(text, startedAt, locPromise);
     };
 
@@ -254,7 +256,8 @@
 
   function submit(text, ts, locPromise) {
     setUI('sending', 'שולח…', 'שולח', 'sending');
-    locPromise.then(function (loc) {
+    var locCap = new Promise(function (r) { setTimeout(function () { r(null); }, 4000); });
+    Promise.race([locPromise, locCap]).then(function (loc) {
       var note = {
         id: uuid(), text: text, ts: ts,
         lat: loc ? loc.lat : null, lng: loc ? loc.lng : null, acc: loc ? loc.acc : null
@@ -265,7 +268,7 @@
           beep(880, 0.12); beep(1175, 0.18, 0.15);
           var line = (typeof res.speak === 'string' && res.speak.trim()) ? res.speak.trim().substring(0, 250) : '';
           flash('ok', 'נשלח ✓', line ? (MSG.ok + '\n' + line) : MSG.ok, line ? 12000 : 4000);
-          return speak(line ? (MSG.ok + '. ' + line) : MSG.ok);
+          return speak(line ? (MSG.ok + ', ' + MSG.understood) : MSG.ok);
         }
         var msg = (res && (res.error === 'unauthorized' || res.error === 'not_configured')) ? MSG.badkey : MSG.fail;
         beep(250, 0.5);
