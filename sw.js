@@ -1,4 +1,4 @@
-var CACHE = 'car-note-v1';
+var CACHE = 'car-note-v2';
 var FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
