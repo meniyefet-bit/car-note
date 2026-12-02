@@ -1,4 +1,4 @@
-var CACHE = 'car-note-v2';
+var CACHE = 'car-note-v4';
 var FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
@@ -18,7 +18,7 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   var u = new URL(e.request.url);
   if (u.origin !== self.location.origin) return;
-  e.respondWith(caches.match(e.request).then(function (hit) {
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(function (hit) {
     var net = fetch(e.request).then(function (r) {
       if (r && r.ok) {
         var copy = r.clone();
