@@ -25,6 +25,12 @@
   #rec.err { background:#7b1d26; }
   @keyframes pulse { 0%{box-shadow:0 0 0 10px rgba(214,40,57,.45)} 70%{box-shadow:0 0 0 38px rgba(214,40,57,0)} 100%{box-shadow:0 0 0 10px rgba(214,40,57,0)} }
   #transcript { font-size:1.25rem; text-align:center; max-width:92vw; min-height:3.6em; color:#cfd7e6; overflow-wrap:anywhere; }
+  #typeBtn { background:none; border:1px solid #2a3550; color:var(--fg); border-radius:12px; padding:12px 28px; font-size:1.2rem; font-weight:600; }
+  #typePanel { display:none; flex-direction:column; gap:10px; width:min(92vw,520px); }
+  #typeText { width:100%; padding:12px; font-size:1.2rem; border-radius:10px; border:1px solid #2a3550; background:#121b30; color:var(--fg); font-family:inherit; resize:vertical; }
+  #typePanel .row { display:flex; gap:10px; }
+  #typePanel button { flex:1; padding:14px; font-size:1.1rem; border:0; border-radius:10px; background:var(--blue); color:#fff; font-weight:700; }
+  #typePanel .sec { background:#33405f; }
   #queue { font-size:1.1rem; color:var(--amber); min-height:1.4em; text-align:center; }
   footer { display:flex; justify-content:space-between; align-items:center; padding:10px 0 14px; color:var(--muted); font-size:.85rem; gap:12px; }
   #gear { background:none; border:1px solid #2a3550; color:var(--muted); border-radius:10px; padding:8px 12px; font-size:.9rem; }
@@ -40,6 +46,11 @@
   <div id="main">
     <div id="status">מוכן</div>
     <button id="rec" type="button">לחץ והקלט</button>
+    <button id="typeBtn" type="button">הקלדה</button>
+    <div id="typePanel">
+      <textarea id="typeText" rows="4" dir="auto" placeholder="כתוב כאן את ההערה (בלי פרטי לקוחות)"></textarea>
+      <div class="row"><button id="typeSend" type="button">שלח</button><button id="typeCancel" type="button" class="sec">ביטול</button></div>
+    </div>
     <div id="transcript" dir="auto"></div>
     <div id="queue"></div>
   </div>
@@ -210,6 +221,7 @@
     if (!SR) { flash('err', 'שגיאה', MSG.nosr, 5000); speak(MSG.nosr); return; }
 
     clearTimeout(resetTimer);
+    hideType();
     textEl.textContent = '';
     var startedAt = Date.now();
     var locPromise = getLoc();
@@ -254,7 +266,7 @@
 
   function stopRecording() { try { rec && rec.stop(); } catch (e) {} }
 
-  function submit(text, ts, locPromise) {
+  function submit(text, ts, locPromise, silent) {
     setUI('sending', 'שולח…', 'שולח', 'sending');
     var locCap = new Promise(function (r) { setTimeout(function () { r(null); }, 4000); });
     Promise.race([locPromise, locCap]).then(function (loc) {
@@ -265,17 +277,60 @@
       var q = getQueue(); q.push(note); setQueue(q);   // persisted before sending
       return flush(note.id).then(function (res) {
         if (res && res.ok) {
-          beep(880, 0.12); beep(1175, 0.18, 0.15);
+          if (!silent) { beep(880, 0.12); beep(1175, 0.18, 0.15); }
           var line = (typeof res.speak === 'string' && res.speak.trim()) ? res.speak.trim().substring(0, 250) : '';
           flash('ok', 'נשלח ✓', line ? (MSG.ok + '\n' + line) : MSG.ok, line ? 12000 : 4000);
-          return speak(line ? (MSG.ok + ', ' + MSG.understood) : MSG.ok);
+          return silent ? null : speak(line ? (MSG.ok + ', ' + MSG.understood) : MSG.ok);
         }
         var msg = (res && (res.error === 'unauthorized' || res.error === 'not_configured')) ? MSG.badkey : MSG.fail;
-        beep(250, 0.5);
+        if (!silent) beep(250, 0.5);
         flash('err', 'נכשל', msg, 6000);
-        return speak(MSG.fail);
+        return silent ? null : speak(MSG.fail);
       });
     });
+  }
+
+  /* ---------- typing and sharing ---------- */
+  var typeBtn = $('typeBtn'), typePanel = $('typePanel'), typeText = $('typeText');
+  function showType(prefill) {
+    typePanel.style.display = 'flex';
+    typeBtn.style.display = 'none';
+    typeText.value = prefill || '';
+    try { typeText.focus(); } catch (e) {}
+  }
+  function hideType() {
+    typePanel.style.display = 'none';
+    typeBtn.style.display = '';
+    typeText.value = '';
+  }
+  typeBtn.addEventListener('click', function () {
+    if (state === 'listening' || state === 'sending') return;
+    if (!get(LS.url) || !get(LS.key)) { showCfg(); return; }
+    showType('');
+  });
+  $('typeCancel').addEventListener('click', hideType);
+  $('typeSend').addEventListener('click', function () {
+    var t = typeText.value.replace(/\s+/g, ' ').trim();
+    if (!t) return;
+    if (!get(LS.url) || !get(LS.key)) { showCfg(); return; }
+    hideType();
+    textEl.textContent = t;
+    submit(t, Date.now(), getLoc(), true);
+  });
+
+  // טקסט שמשותף לאפליקציה מאפליקציה אחרת (Share): נכנס לשדה ההקלדה לאישור, ולא נשלח לבד
+  function readShare() {
+    try {
+      var p = new URLSearchParams(location.search);
+      var has = p.has('title') || p.has('text') || p.has('url');
+      var parts = [];
+      ['title', 'text'].forEach(function (k) {
+        var v = (p.get(k) || '').replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+        if (v && parts.indexOf(v) < 0) parts.push(v);
+      });
+      if (location.search) history.replaceState(null, '', location.pathname);
+      return has ? parts.join('\n').substring(0, 2000) : null;
+    } catch (e) { return null; }
   }
 
   btn.addEventListener('click', function () {
@@ -328,7 +383,9 @@
 
   renderQueue();
   keepAwake();
-  if (!get(LS.url) || !get(LS.key)) showCfg(); else flush();
+  var shared = readShare();
+  if (!get(LS.url) || !get(LS.key)) showCfg();
+  else { flush(); if (shared !== null) showType(shared); }
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
